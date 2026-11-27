@@ -92,7 +92,7 @@ Only inside `kb_root`:
 
 Writes are atomic: the engine writes a temporary `<name>.tmp.<pid>` file inside `kb_root` and renames it into place, so a crash mid-write cannot leave a half-written index. The index files — `manifest.json`, `chunks.jsonl`, `vectors.npy`, `vectors.json`, `vectors.meta.json` — are produced by `_child(root, name)`, which resolves the real path and raises `path_escape` if it would land outside `kb_root`; `engine.log` is a fixed name appended to the root. None of these names comes from user input.
 
-`kb_root` is created if it does not exist. `kb_clear` deletes the index files there (`manifest.json`, `chunks.jsonl`, the vector files including `vectors.meta.json`); your source documents are never touched, and `engine.log` is left in place. The plugin writes nothing outside `kb_root`.
+`kb_root` is created if it does not exist. The destructive `kb_clear` is not registered by default; enable it with `allowClear: true` on the plugin row or `KB_LITE_ALLOW_CLEAR=1`. When it is enabled, `kb_clear` deletes the index files there (`manifest.json`, `chunks.jsonl`, the vector files including `vectors.meta.json`); your source documents are never touched, and `engine.log` is left in place. The plugin writes nothing outside `kb_root`.
 
 Two consequences worth stating plainly:
 

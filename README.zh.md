@@ -14,11 +14,11 @@ MIT。宿主侧插件，六个工具，没有浏览器界面，引擎不打开�
 
 本插件站在这条取舍的另一边：只有宿主侧，不带客户端包，不做客户端注入，peer 范围写成带显式预发布分支的形式，让 `0.2.0-rc.x` 真的能匹配上。`dsh-kb-rag` 的思路本身没有问题——卡住它的是客户端依赖和 peer 范围，不是功能。如果将来出现面向 0.2.x、且不再注入 `dsh-client-runtime` 的版本，它覆盖的范围和这个插件大部分重叠，没有理由优先选这个。
 
-范围是有意做小的：六个工具、一个本地索引目录、一条在从没装过 torch 的机器上也能跑的 BM25。
+范围是有意做小的：五个工具外加一个需要显式开启的清空工具、一个本地索引目录、一条在从没装过 torch 的机器上也能跑的 BM25。
 
 ## 特性
 
-- 六个工具：`kb_ingest`、`kb_search`、`kb_ask`、`kb_stats`、`kb_sync`、`kb_clear`。
+- 默认五个工具：`kb_ingest`、`kb_search`、`kb_ask`、`kb_stats`、`kb_sync`。破坏性的 `kb_clear` 需要显式开启：插件行写 `config: { allowClear: true }` 或设 `KB_LITE_ALLOW_CLEAR=1`，否则根本不注册——不需要清库的会话不会背一个删光索引的工具。
 - 没有浏览器界面，也没有客户端包。`package.json` 里刻意不写 `dsh.client` 字段：插件只加宿主侧工具，所以 DSH 改客户端 API 时弄不坏已经装好的副本。这一点重要，因为客户端那一半一旦坏了会把整个 Web 界面一起带下去——DSH 的启动是全或无。
 - 输入：`.md`、`.markdown`、`.txt`、`.pdf`。PDF 需要 `pymupdf`；没有时每个 PDF 作为逐文件错误返回，批次其余文件照常入库。其它扩展名不读：目录遍历会跳过，显式点名的文件会以 `unsupported_extension` 报错。
 - 支持递归目录——隐藏目录以及 `.git`、`node_modules`、`.venv`、`__pycache__` 一类的目录会跳过。按 `sha256` 增量：未变化的文件跳过，内容变化的重新索引，`force: true` 无条件重解析。`prune: true` 会删除"文件已不存在、且位于本次路径范围内"的文档。
@@ -59,7 +59,7 @@ dsh plugin --profile web add github:imaused/dsh-kb-lite
 | `kb_search` | 返回带片段的打分结果 | `query`、`top_k`、`mode`（`auto`、`bm25`、`dense`、`hybrid`）、`include_superseded`、`kb_root` |
 | `kb_ask` | 在字符预算内返回可供模型引用的原文段落 | `query`、`top_k`、`max_chars`、`include_superseded`、`kb_root` |
 | `kb_stats` | 文档数、块数、`kb_root`、占用大小、`updated_at`，最多 50 条已索引路径，`orphaned` / `superseded` 计数 | `kb_root` |
-| `kb_clear` | 删除索引 | `confirm: true`、`kb_root` |
+| `kb_clear` | 删除索引——只有开启 `allowClear` 才注册 | `confirm: true`、`kb_root` |
 
 每个工具都接受可选的 `kb_root`，只对本次调用生效。传给 `kb_ingest` 的路径必须是绝对路径。
 
@@ -111,8 +111,11 @@ dsh plugin --profile web add github:imaused/dsh-kb-lite
 | `KB_LITE_ROOT` | `~/.kb-lite` | 调用没有传 `kb_root` 时使用的默认目录。`~` 是用户主目录（`os.homedir()`），Windows 上例如 `C:/Users/you/.kb-lite`。 |
 | `KB_LITE_MODEL` | `BAAI/bge-small-zh-v1.5` | 稠密检索可用时使用的嵌入模型。 |
 | `kb_root`（单次调用） | — | 覆盖 `KB_LITE_ROOT`，只对本次调用生效。 |
+| `allowClear`（插件行 config）/ `KB_LITE_ALLOW_CLEAR` | 关 | 注册破坏性的 `kb_clear` 工具；两者都设时以插件行 config 为准。 |
 
 优先级：单次调用的 `kb_root` > `KB_LITE_ROOT` > `~/.kb-lite`。
+
+`allowClear` 在注册时读取：写在插件行（`config: { allowClear: true }`）或启动 DSH 前设环境变量；会话中途改不会生效，要等插件重新加载。
 
 环境变量要在启动 DSH 之前设好，在会话里设不生效。
 

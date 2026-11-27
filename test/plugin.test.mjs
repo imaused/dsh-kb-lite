@@ -102,13 +102,14 @@ function autoRespond(transport, resultByOp = {}) {
   }
 }
 
-test('registers exactly the six kb tools with host-compatible definitions', () => {
+test('registers the five kb tools by default and leaves kb_clear out', () => {
   const transport = makeFakeTransport()
   const { ctx, dispose, byName } = installToolset(transport)
 
   try {
     const names = ctx.tools.registered.map((definition) => definition.name).sort()
-    assert.deepEqual(names, ['kb_ask', 'kb_clear', 'kb_ingest', 'kb_search', 'kb_stats', 'kb_sync'])
+    assert.deepEqual(names, ['kb_ask', 'kb_ingest', 'kb_search', 'kb_stats', 'kb_sync'])
+    assert.equal(byName.kb_clear, undefined, 'kb_clear must not be registered by default')
 
     for (const definition of ctx.tools.registered) {
       assert.deepEqual(Object.keys(definition).sort(), [
@@ -322,9 +323,32 @@ test('engine ok:false is surfaced as a structured tool error', async () => {
   }
 })
 
+test('kb_clear is opt-in through opts.allowClear or KB_LITE_ALLOW_CLEAR', () => {
+  const explicit = installToolset(makeFakeTransport(), { allowClear: true })
+  try {
+    assert.deepEqual(
+      explicit.ctx.tools.registered.map((definition) => definition.name).sort(),
+      ['kb_ask', 'kb_clear', 'kb_ingest', 'kb_search', 'kb_stats', 'kb_sync'],
+    )
+  } finally {
+    explicit.dispose()
+  }
+
+  const previous = process.env.KB_LITE_ALLOW_CLEAR
+  process.env.KB_LITE_ALLOW_CLEAR = 'on'
+  const fromEnv = installToolset(makeFakeTransport())
+  try {
+    assert.equal(typeof fromEnv.byName.kb_clear?.execute, 'function')
+  } finally {
+    fromEnv.dispose()
+    if (previous === undefined) delete process.env.KB_LITE_ALLOW_CLEAR
+    else process.env.KB_LITE_ALLOW_CLEAR = previous
+  }
+})
+
 test('kb_clear refuses without confirm and forwards confirm:true when given', async () => {
   const transport = makeFakeTransport()
-  const { byName, dispose } = installToolset(transport)
+  const { byName, dispose } = installToolset(transport, { allowClear: true })
   try {
     autoRespond(transport, { clear: { cleared: true, removed_docs: 0 } })
 

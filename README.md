@@ -14,11 +14,11 @@ MIT. Host-only DSH plugin, six tools, no browser UI, and the engine opens no soc
 
 This plugin takes the other side of that trade: host-only, no client bundle, no client injection, and peer ranges written with an explicit prerelease branch so `0.2.0-rc.x` actually matches. Nothing is wrong with the idea of `dsh-kb-rag` — the blocker is the client dependency and the peer range, not the feature set. If a release appears that targets 0.2.x without injecting `dsh-client-runtime`, it will cover much of the same ground and there is no reason to prefer this one.
 
-The scope is deliberately smaller than a full RAG stack: six tools, one local index directory, and a BM25 path that works on a machine where you have never installed torch.
+The scope is deliberately smaller than a full RAG stack: five tools plus an opt-in delete, one local index directory, and a BM25 path that works on a machine where you have never installed torch.
 
 ## Features
 
-- Six tools: `kb_ingest`, `kb_search`, `kb_ask`, `kb_stats`, `kb_sync`, `kb_clear`.
+- Five tools by default: `kb_ingest`, `kb_search`, `kb_ask`, `kb_stats`, `kb_sync`. The destructive `kb_clear` is opt-in: it is not registered at all unless the plugin row sets `config: { allowClear: true }` or `KB_LITE_ALLOW_CLEAR=1`, so a session that never wipes an index does not carry a delete-everything schema.
 - No browser UI and no client bundle. `package.json` deliberately has no `dsh.client` field: the plugin only adds host tools, so a DSH release that changes client APIs cannot break an installed copy. That matters because a broken client half takes the whole web UI down with it — DSH starts all-or-nothing.
 - Input: `.md`, `.markdown`, `.txt`, `.pdf`. PDF needs `pymupdf`; without it each PDF shows up as a per-file error and the rest of the batch still indexes. Other extensions are not read: a directory walk skips them, and a file you name explicitly is reported as `unsupported_extension`.
 - Recursive directory ingest — hidden directories and `.git`, `node_modules`, `.venv`, `__pycache__` and similar are skipped. Incremental by `sha256`: unchanged files are skipped, changed files are re-indexed, `force: true` re-parses regardless. `prune: true` drops documents whose files no longer exist under the paths you pass.
@@ -59,7 +59,7 @@ After it installs, restart DSH and open a **new** session. Tools are bound when 
 | `kb_search` | Return scored chunks with snippets | `query`, `top_k`, `mode` (`auto`, `bm25`, `dense`, `hybrid`), `include_superseded`, `kb_root` |
 | `kb_ask` | Return verbatim passages for the model to cite, within a character budget | `query`, `top_k`, `max_chars`, `include_superseded`, `kb_root` |
 | `kb_stats` | Document and chunk counts, `kb_root`, size, `updated_at`, up to 50 indexed paths, `orphaned` / `superseded` counts | `kb_root` |
-| `kb_clear` | Remove the index | `confirm: true`, `kb_root` |
+| `kb_clear` | Remove the index — only registered when `allowClear` is on | `confirm: true`, `kb_root` |
 
 `kb_root` is accepted by every tool and applies to that call only. Paths passed to `kb_ingest` must be absolute.
 
@@ -113,8 +113,11 @@ These are chat prompts. Each one names the tool and the parameters explicitly, w
 | `KB_LITE_ROOT` | `~/.kb-lite` | Default `kb_root` when a call does not pass one. `~` is the user's home directory (`os.homedir()`), for example `C:/Users/you/.kb-lite` on Windows. |
 | `KB_LITE_MODEL` | `BAAI/bge-small-zh-v1.5` | Embedding model used when dense retrieval is available. |
 | `kb_root` (per call) | — | Overrides `KB_LITE_ROOT` for that one call. |
+| `allowClear` (plugin row config) / `KB_LITE_ALLOW_CLEAR` | off | Registers the destructive `kb_clear` tool. The row config wins over the environment variable. |
 
 Precedence: per-call `kb_root` > `KB_LITE_ROOT` > `~/.kb-lite`.
+
+`allowClear` is read at registration time: set it in the plugin row (`config:{ allowClear: true }`) or in the environment before DSH starts; changing it during a session has no effect until the plugin reloads.
 
 Set the environment variables before starting DSH, not from inside a session.
 
