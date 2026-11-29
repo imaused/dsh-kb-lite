@@ -339,6 +339,14 @@ test('kb_clear is opt-in through opts.allowClear or KB_LITE_ALLOW_CLEAR', () => 
   const fromEnv = installToolset(makeFakeTransport())
   try {
     assert.equal(typeof fromEnv.byName.kb_clear?.execute, 'function')
+
+    // An explicit allowClear: false must beat the env switch.
+    const forcedOff = installToolset(makeFakeTransport(), { allowClear: false })
+    try {
+      assert.equal(forcedOff.byName.kb_clear, undefined, 'opts.allowClear=false must win over KB_LITE_ALLOW_CLEAR')
+    } finally {
+      forcedOff.dispose()
+    }
   } finally {
     fromEnv.dispose()
     if (previous === undefined) delete process.env.KB_LITE_ALLOW_CLEAR

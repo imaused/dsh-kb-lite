@@ -143,8 +143,11 @@ test('end-to-end: the six registered tools work through the tool surface', async
     const cleared = await byName.kb_clear.execute({ kb_root: kbRoot, confirm: true })
     assert.equal(cleared.ok, true)
   } finally {
-    await dispose?.()
-    transport.kill?.()
-    rmSync(base, { recursive: true, force: true })
+    try {
+      await dispose?.()
+    } finally {
+      transport.kill?.()
+      rmSync(base, { recursive: true, force: true })
+    }
   }
 })

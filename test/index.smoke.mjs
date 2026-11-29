@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const LIB = path.join(ROOT, 'lib')
 
+// The default-surface assertion must not depend on the developer's shell.
+const savedAllowClear = process.env.KB_LITE_ALLOW_CLEAR
+delete process.env.KB_LITE_ALLOW_CLEAR
+
 function makeTransport() {
   const lineListeners = new Set()
   const exitListeners = new Set()
@@ -157,5 +161,7 @@ try {
   console.log('smoke: dispose() killed the injected transport')
   console.log('PASS test/index.smoke.mjs')
 } finally {
+  if (savedAllowClear === undefined) delete process.env.KB_LITE_ALLOW_CLEAR
+  else process.env.KB_LITE_ALLOW_CLEAR = savedAllowClear
   fs.rmSync(temp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
 }

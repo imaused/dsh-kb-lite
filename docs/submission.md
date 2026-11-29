@@ -141,7 +141,7 @@ Create `data/plugins/imaused__dsh-kb-lite.yml` with exactly the content in secti
 git add data/plugins/imaused__dsh-kb-lite.yml
 git commit -m "Add imaused/dsh-kb-lite"
 git push -u origin add-dsh-kb-lite
-gh pr create --title "Add imaused/dsh-kb-lite" --body "Adds dsh-kb-lite: host-only knowledge base plugin. Five tools (kb_ingest, kb_search, kb_ask, kb_stats, kb_clear); ingests Markdown, plain text and PDF; BM25 with the Python standard library, optional dense retrieval, RRF hybrid; local index directory, no network from the engine."
+gh pr create --title "Add imaused/dsh-kb-lite" --body "Adds dsh-kb-lite: host-only knowledge base plugin. Five tools by default (kb_ingest, kb_search, kb_ask, kb_stats, kb_sync) plus an opt-in kb_clear; ingests Markdown, plain text and PDF; BM25 with the Python standard library, optional dense retrieval, RRF hybrid; local index directory, no network from the engine."
 ```
 
 The PR should contain exactly one added file and touch nothing else. If a check fails, the comment says what to change — push the fix to the same branch. Do not open a second PR.

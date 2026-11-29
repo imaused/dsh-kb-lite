@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 // Run every test suite in order and print one summary. Exit code = failures > 0 ? 1 : 0.
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+// Every unit file, without re-listing them here (integration has its own step).
+const UNIT_TESTS = readdirSync(join(ROOT, 'test'))
+  .filter((file) => file.endsWith('.test.mjs') && file !== 'integration.test.mjs')
+  .sort()
+  .map((file) => `test/${file}`)
 const steps = [
   { name: 'python engine', cmd: 'python', args: ['test/engine_test.py', '-v'], need: 'test/engine_test.py' },
   { name: 'python weights', cmd: 'python', args: ['test/engine_weights_test.py'], need: 'test/engine_weights_test.py' },
   // Unit files only: integration.test.mjs is exercised by the dedicated step below.
-  { name: 'node unit', cmd: process.execPath, args: ['--test', 'test/rpc.test.mjs', 'test/plugin.test.mjs'], need: 'test/rpc.test.mjs' },
+  { name: 'node unit', cmd: process.execPath, args: ['--test', ...UNIT_TESTS], need: 'test/rpc.test.mjs' },
   { name: 'index smoke', cmd: process.execPath, args: ['test/index.smoke.mjs'], need: 'test/index.smoke.mjs' },
   { name: 'integration (node -> python)', cmd: process.execPath, args: ['test/integration.test.mjs'], need: 'test/integration.test.mjs' },
 ]
@@ -23,7 +28,7 @@ for (const s of steps) {
     continue
   }
   const t0 = Date.now()
-  const r = spawnSync(s.cmd, s.args, { cwd: ROOT, encoding: 'utf8', timeout: 600_000 })
+  const r = spawnSync(s.cmd, s.args, { cwd: ROOT, encoding: 'utf8', timeout: 600_000, killSignal: 'SIGKILL' })
   const ms = Date.now() - t0
   const ok = r.status === 0
   if (!ok) failed++

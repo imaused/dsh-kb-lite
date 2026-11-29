@@ -6,7 +6,7 @@ DeepSeek Harness 的本地知识库：把 Markdown、纯文本和 PDF 入库，�
 
 > **0.4.11** — `kb_search` / `kb_ask` 会把 front-matter 里 `status: superseded` 的文档降权（×0.3）；传 `include_superseded: true` 可让它们按原分参与排序。0.4.10 加入了 `orphaned` / `superseded` 计数，0.4.4 加入了 `kb_sync` 与索引新鲜度报告。
 
-MIT。宿主侧插件，六个工具，没有浏览器界面，引擎不打开任何 socket。BM25 只依赖 Python 标准库。
+MIT。宿主侧插件，五个工具外加一个需要显式开启的清空工具，没有浏览器界面，引擎不打开任何 socket。BM25 只依赖 Python 标准库。
 
 ## 为什么还要另做一个
 
