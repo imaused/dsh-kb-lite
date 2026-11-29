@@ -101,12 +101,22 @@ test('end-to-end: the six registered tools work through the tool surface', async
     tools: { register(def) { registered.push(def); return () => {} } },
     effect(fn) { const d = fn(() => {}); return d },
   }
-  const dispose = applyPlugin(fakeCtx, (def) => def, {
-    transport: createChildProcessTransport({ argv: ['python', ENGINE], cwd: ROOT }),
-    timeoutMs: 120000,
-    kbRoot,
+  // The transport spawns python eagerly, so this test owns it: kill it in the
+  // finally block even when an assertion throws before the lazy engine client
+  // exists — dispose() alone would leak the child and hang the CI job.
+  const transport = createChildProcessTransport({
+    argv: ['python', ENGINE],
+    cwd: ROOT,
+    env: { ...process.env, KB_LITE_DENSE: '0' },
   })
+  let dispose
   try {
+    dispose = applyPlugin(fakeCtx, (def) => def, {
+      transport,
+      timeoutMs: 120000,
+      kbRoot,
+      allowClear: true,
+    })
     assert.deepEqual(registered.map(d => d.name).sort(),
       ['kb_ask', 'kb_clear', 'kb_ingest', 'kb_search', 'kb_stats', 'kb_sync'])
 
@@ -133,7 +143,8 @@ test('end-to-end: the six registered tools work through the tool surface', async
     const cleared = await byName.kb_clear.execute({ kb_root: kbRoot, confirm: true })
     assert.equal(cleared.ok, true)
   } finally {
-    await dispose()
+    await dispose?.()
+    transport.kill?.()
     rmSync(base, { recursive: true, force: true })
   }
 })

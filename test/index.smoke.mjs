@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Smoke test for lib/index.js with a stubbed @deepseek-ai/dsh-tools package.
 // Copies lib/ into a temp directory, writes a stub host package, imports the
-// copied entry point and checks that apply(ctx, opts) registers all six tools.
+// copied entry point and checks that apply(ctx, opts) registers five tools by
+// default (kb_clear is opt-in since 0.4.14) and six with allowClear: true.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -108,7 +109,8 @@ try {
   assert.equal(typeof dispose, 'function', 'apply(ctx, opts) must return a dispose function')
 
   const names = registered.map((definition) => definition.name).sort()
-  assert.deepEqual(names, ['kb_ask', 'kb_clear', 'kb_ingest', 'kb_search', 'kb_stats', 'kb_sync'])
+  // 0.4.14 made kb_clear opt-in, so the default surface is five tools.
+  assert.deepEqual(names, ['kb_ask', 'kb_ingest', 'kb_search', 'kb_stats', 'kb_sync'])
 
   for (const definition of registered) {
     assert.equal(typeof definition.output.render, 'function')
@@ -128,6 +130,26 @@ try {
 
   await dispose()
   assert.equal(transport.killed, true)
+
+  // allowClear: true restores the destructive kb_clear tool.
+  const optInRegistered = []
+  const optInCtx = {
+    tools: {
+      register(definition) {
+        optInRegistered.push(definition)
+        return () => {}
+      },
+    },
+    effect(fn) {
+      return fn(() => {})
+    },
+  }
+  const optInDispose = mod.apply(optInCtx, { transport: makeTransport(), timeoutMs: 1_000, allowClear: true })
+  assert.deepEqual(
+    optInRegistered.map((definition) => definition.name).sort(),
+    ['kb_ask', 'kb_clear', 'kb_ingest', 'kb_search', 'kb_stats', 'kb_sync'],
+  )
+  await optInDispose()
 
   console.log(`smoke: imported ${path.relative(ROOT, entry)}`)
   console.log(`smoke: registered ${registered.length} tools: ${names.join(', ')}`)
