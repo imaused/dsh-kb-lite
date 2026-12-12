@@ -34,7 +34,7 @@ The scope is deliberately smaller than a full RAG stack: five tools plus an opt-
 
 ## Companion
 
-[dsh-memory-archiver](https://github.com/imaused/dsh-memory-archiver) writes the memory files this plugin indexes: approval-free writes into memory roots, with `status: superseded` markers that `kb_search` / `kb_ask` down-weight. Each plugin works alone; install both for write + retrieval.
+[dsh-memory-archiver](https://github.com/gmzybzc/dsh-memory-archiver) writes the memory files this plugin indexes: approval-free writes into memory roots, with `status: superseded` markers that `kb_search` / `kb_ask` down-weight. Each plugin works alone; install both for write + retrieval.
 
 ## Install
 
@@ -45,10 +45,10 @@ dsh plugin --profile web add dsh-kb-lite
 Or straight from GitHub:
 
 ```sh
-dsh plugin --profile web add github:imaused/dsh-kb-lite
+dsh plugin --profile web add github:gmzybzc/dsh-kb-lite
 ```
 
-Replace `imaused` with the GitHub account that publishes the repository. Use your profile name if it is not `web` (`--profile desktop`, for example).
+`gmzybzc` is the GitHub account that publishes the repository. Use your profile name if it is not `web` (`--profile desktop`, for example).
 
 After it installs, restart DSH and open a **new** session. Tools are bound when a session is created; a session that was already open will not see them.
 

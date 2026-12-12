@@ -34,7 +34,7 @@ MIT。宿主侧插件，五个工具外加一个需要显式开启的清空工�
 
 ## 配套插件
 
-[dsh-memory-archiver](https://github.com/imaused/dsh-memory-archiver) 负责写：免审批地把记忆写进记忆根，并用 `status: superseded` 标记被取代的旧结论；`kb_search` / `kb_ask` 会对这类文档降权。两个插件可以单独用；一起装则“写入 + 检索”完整。
+[dsh-memory-archiver](https://github.com/gmzybzc/dsh-memory-archiver) 负责写：免审批地把记忆写进记忆根，并用 `status: superseded` 标记被取代的旧结论；`kb_search` / `kb_ask` 会对这类文档降权。两个插件可以单独用；一起装则“写入 + 检索”完整。
 
 ## 安装
 
@@ -45,10 +45,10 @@ dsh plugin --profile web add dsh-kb-lite
 或者直接从 GitHub 装：
 
 ```sh
-dsh plugin --profile web add github:imaused/dsh-kb-lite
+dsh plugin --profile web add github:gmzybzc/dsh-kb-lite
 ```
 
-把 `imaused` 换成发布这个仓库的 GitHub 账号。如果你的 profile 不叫 `web`，换成自己的名字（例如 `--profile desktop`）。
+`gmzybzc` 是发布这个仓库的 GitHub 账号。如果你的 profile 不叫 `web`，换成自己的名字（例如 `--profile desktop`）。
 
 装完重启 DSH，并开一个**新**会话。工具是在会话创建时绑定的；已经开着的会话看不到它们。
 

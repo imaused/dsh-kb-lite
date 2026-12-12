@@ -2,7 +2,7 @@ name: publish
 
 # npm trusted publishing (OIDC): no npm token, no 2FA bypass token.
 # Configure it once on npmjs.com: the package -> Settings -> Trusted publishing
-# -> GitHub repo `imaused/dsh-kb-lite`, workflow `publish.yml`.
+# -> GitHub repo `gmzybzc/dsh-kb-lite`, workflow `publish.yml`.
 
 on:
   push:
