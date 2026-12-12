@@ -65,7 +65,7 @@ const result = spawnSync(
 
 ## Lifetime and restarts
 
-- The engine is started lazily, on the first tool call.
+- The engine is started lazily, on the first tool call. When sync roots are configured (`KB_LITE_SYNC_ROOTS`, the plugin row's `syncRoots`, or `<kb_root>/sync-roots.json`) and `KB_LITE_SYNC_ON_LOAD` is on (the default), the background sync the plugin starts once after registration also starts it — on a timer, never blocking registration, and with no roots configured that pass does not start the engine at all.
 - If it exits unexpectedly, the plugin rejects in-flight requests with `engine_restarted` and starts a replacement, up to 3 times with a 150–500 ms backoff. After that it gives up: the state is `engine_dead` and tool calls fail until DSH restarts.
 - At most **one** engine process per plugin instance is alive at any moment. A replacement is started only after the previous one has exited.
 - When the plugin is disposed, the host half calls `kill()`: stdin is closed, then `SIGTERM`, then `SIGKILL` if the process is still alive one second later. A `process.on('exit')` hook repeats the best-effort kill if DSH exits first.
@@ -73,6 +73,7 @@ const result = spawnSync(
 ## What it reads
 
 - **The files you pass to `kb_ingest`.** Paths must be absolute. A file is read only if its extension is `.md`, `.markdown`, `.txt` or `.pdf`. A directory is walked to find those extensions; hidden directories and `.git`, `.hg`, `.svn`, `node_modules`, `__pycache__`, `.venv`, `venv`, `.tox`, `.idea`, `.vscode` and similar are skipped, and the contents of unsupported files are not read.
+- **The same extensions under the configured sync roots**, when `kb_sync` runs — manually, or once in the background after the plugin loads. The roots are the ones you configured; nothing else is walked.
 - **Its own `kb_root`.** `manifest.json`, `chunks.jsonl`, and `vectors.npy` / `vectors.json` / `vectors.meta.json` if present, plus `engine.log`.
 - **Its own package files.** `engine/kb_engine.py` is what Python loads.
 
@@ -89,6 +90,7 @@ Only inside `kb_root`:
 | `vectors.npy` or `vectors.json` | Optional embeddings, when the dense stack is available. |
 | `vectors.meta.json` | The vector fingerprint: model name, width, row count, build time. |
 | `engine.log` | Engine log lines; the engine's stderr is mirrored here. |
+| `sync-log.jsonl` / `sync-state.json` | Written by the plugin half, not the engine: one line per sync/ingest pass (`trigger: "tool"` or `"load"`) and the last-sync state `kb_stats` reports. |
 
 Writes are atomic: the engine writes a temporary `<name>.tmp.<pid>` file inside `kb_root` and renames it into place, so a crash mid-write cannot leave a half-written index. The index files — `manifest.json`, `chunks.jsonl`, `vectors.npy`, `vectors.json`, `vectors.meta.json` — are produced by `_child(root, name)`, which resolves the real path and raises `path_escape` if it would land outside `kb_root`; `engine.log` is a fixed name appended to the root. None of these names comes from user input.
 

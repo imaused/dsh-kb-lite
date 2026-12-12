@@ -28,6 +28,7 @@ MIT。宿主侧插件，五个工具外加一个需要显式开启的清空工�
 - 引用信息：`path`、`title`、`heading`，Markdown 与纯文本有 `start_line`/`end_line`，PDF 有 `page`，`matched_by` 说明这一块是哪一路检回的。
 - `kb_sync` 只重新入库自上次构建以来改过的文件（按 mtime），并往 `sync-log.jsonl` 追加一行。`kb_stats` 报告 `indexed_at`、`index_age_ms`、`newer_count`；`kb_search` / `kb_ask` 在索引落后于记忆根时告警。它还报告 `orphaned`（已索引、源文件已不存在）与 `superseded`（front-matter 里 `status: superseded`）计数，各附最多 20 条路径。
 - `kb_ask` 在字符预算内返回原文，不改写、不摘要、不润色。
+- 插件加载时会自己在后台跑一次同步：内容和 `kb_sync` 一样（按 mtime 比对索引、只入库改动文件、往 `sync-log.jsonl` 追加一行并带 `trigger: "load"`），在工具注册完成之后用定时器启动，且从不被等待——注册和首次查询都不会因为它在等。没配同步根时是静默 no-op，连引擎进程都不会起；`KB_LITE_SYNC_ON_LOAD=0` 可关掉。
 - front-matter 里 `status: superseded` 的文档在 `kb_search` / `kb_ask` 中降权（×0.3）；传 `include_superseded: true` 按原分参与排序。旧结论仍能被搜到，但不会压过当前结论。
 - 一个知识库一个目录。没有数据库服务，没有守护进程，不占端口。
 
@@ -112,10 +113,13 @@ dsh plugin --profile web add github:imaused/dsh-kb-lite
 | `KB_LITE_MODEL` | `BAAI/bge-small-zh-v1.5` | 稠密检索可用时使用的嵌入模型。 |
 | `kb_root`（单次调用） | — | 覆盖 `KB_LITE_ROOT`，只对本次调用生效。 |
 | `allowClear`（插件行 config）/ `KB_LITE_ALLOW_CLEAR` | 关 | 注册破坏性的 `kb_clear` 工具；两者都设时以插件行 config 为准。 |
+| `KB_LITE_SYNC_ON_LOAD` / `syncOnLoad`（插件行 config） | 开（`1`） | 插件加载时在后台跑一次同步。设 `0`（或 false/no/off）关闭；两者都设时以插件行 config 为准。它只读同步根，没配同步根时是 no-op。 |
 
 优先级：单次调用的 `kb_root` > `KB_LITE_ROOT` > `~/.kb-lite`。
 
 `allowClear` 在注册时读取：写在插件行（`config: { allowClear: true }`）或启动 DSH 前设环境变量；会话中途改不会生效，要等插件重新加载。
+
+`syncOnLoad` / `KB_LITE_SYNC_ON_LOAD` 同样在注册时读取，一次插件加载只尝试一次，在注册后约 250ms 启动。被跳过的那次（嵌入模型还在加载）或失败的那次不会自动重试——需要时手动调 `kb_sync`。
 
 环境变量要在启动 DSH 之前设好，在会话里设不生效。
 
@@ -197,6 +201,7 @@ kb_root/
 - **BM25 索引是每次查询时重建的，不做缓存。** 目标规模（几百个文件、几千个块）下没问题，换来的是磁盘格式足够简单；它不是为十万级块设计的。本机实测：25 个块的语料查询在毫秒级返回，代价随语料增长，而不是随查询增长。
 - **块大小固定。** 1200 字符、重叠 120，没有单次调用或单文件的覆盖开关。
 - **只认四种扩展名。** `.md`、`.markdown`、`.txt`、`.pdf`。DOCX、HTML、EPUB 不读。
+- **加载时的那次同步会等嵌入模型，而不是把它拖进来。** `with_embeddings: "auto"` 的入库要给改动过的块算向量，而引擎一次只处理一个请求：在入库里加载模型会把引擎循环冻住约 14 秒，会话的首次搜索就排在它后面。所以这次同步只启动 `auto` 查询本来就会启动的后台预热，在引擎外面等（最多 60 秒）；到点还没加载完就跳过这一轮，索引保持原样，之后手动 `kb_sync` 会把同样的活做完。每次插件加载只尝试一次：失败（没有可用解释器、根读不了）不会自动重试，要等 DSH 重新加载插件。
 - **引擎是每个插件实例一个进程，不是共享守护进程。** 每个加载了插件的 DSH 实例都会起自己的 `python engine/kb_engine.py`。两个 profile 就是两个进程；开着稠密检索时，各自加载一份嵌入模型，不是一个共享服务。
 
 ## 隐私

@@ -29,6 +29,7 @@ The scope is deliberately smaller than a full RAG stack: five tools plus an opt-
 - `kb_ask` returns verbatim source text inside a character budget — it does not paraphrase, summarise or rewrite.
 - Documents whose front matter says `status: superseded` are down-weighted (×0.3) in `kb_search` and `kb_ask`; pass `include_superseded: true` to rank them normally. This keeps old conclusions discoverable without letting them outrank the current one.
 - `kb_sync` re-ingests only the files changed since the build (by mtime) and appends a line to `sync-log.jsonl`. `kb_stats` reports `indexed_at`, `index_age_ms` and `newer_count`; `kb_search` / `kb_ask` warn when the index is older than the memory roots. It also reports `orphaned` (indexed, source file gone) and `superseded` (`status: superseded` in front matter) counts with up to 20 paths each.
+- One sync pass runs by itself when the plugin loads: the same work as `kb_sync` (mtime diff against the index, ingest only the changed files, one line appended to `sync-log.jsonl` with `trigger: "load"`), started on a timer after the tools are registered and never awaited, so neither registration nor the first query waits for it. With no sync roots configured it is a no-op that does not even start the engine; `KB_LITE_SYNC_ON_LOAD=0` turns it off.
 - One directory per knowledge base. No database server, no daemon, no port.
 
 ## Companion
@@ -114,10 +115,13 @@ These are chat prompts. Each one names the tool and the parameters explicitly, w
 | `KB_LITE_MODEL` | `BAAI/bge-small-zh-v1.5` | Embedding model used when dense retrieval is available. |
 | `kb_root` (per call) | — | Overrides `KB_LITE_ROOT` for that one call. |
 | `allowClear` (plugin row config) / `KB_LITE_ALLOW_CLEAR` | off | Registers the destructive `kb_clear` tool. The row config wins over the environment variable. |
+| `KB_LITE_SYNC_ON_LOAD` / `syncOnLoad` (plugin row config) | on (`1`) | Runs one background sync pass when the plugin loads. `0` (or false/no/off) disables it; the row config wins over the environment. It reads the sync roots, so with none configured it is a no-op. |
 
 Precedence: per-call `kb_root` > `KB_LITE_ROOT` > `~/.kb-lite`.
 
 `allowClear` is read at registration time: set it in the plugin row (`config:{ allowClear: true }`) or in the environment before DSH starts; changing it during a session has no effect until the plugin reloads.
+
+`syncOnLoad` / `KB_LITE_SYNC_ON_LOAD` is read at the same moment and the pass starts once, about 250 ms after registration. A pass that was skipped (the embedding model was still loading) or that failed is not retried automatically — call `kb_sync` for that.
 
 Set the environment variables before starting DSH, not from inside a session.
 
@@ -201,6 +205,7 @@ These are known and not hidden behind configuration:
 - **The BM25 index is rebuilt per query, not cached.** That is fine for the intended size (hundreds of files, thousands of chunks) and it keeps the on-disk format trivial; it is not the design to pick for a hundred-thousand-chunk corpus. Measured on this machine: 25 chunks answer a query in milliseconds; the cost grows with the corpus, not with the query.
 - **Chunk size is fixed per ingest batch.** `chunk_chars` and `chunk_overlap` are per-call; there is no per-file override, and the whole corpus shares one setting.
 - **Four extensions only.** `.md`, `.markdown`, `.txt`, `.pdf`. DOCX, HTML and EPUB are not read.
+- **The load-time sync waits for the embedding model instead of forcing it.** An ingest with `with_embeddings: "auto"` embeds the changed chunks, and the engine answers one request at a time: loading the model inside that ingest would freeze the loop for ~14 s and the session's first search would queue behind it. So the pass starts the same lazy warm-up an `auto` search starts and waits outside the engine (up to 60 s). If the model is still loading then, this pass is skipped — the index stays as it was and `kb_sync` does the same work later. There is one attempt per plugin load: a pass that failed (no usable interpreter, unreadable root) is not retried until DSH reloads the plugin.
 - **The engine is a per-plugin-instance process, not a shared daemon.** Each DSH instance that loads the plugin starts its own `python engine/kb_engine.py`. Two profiles mean two processes, each loading its own copy of the embedding model if dense retrieval is on — not one shared service.
 
 ## Privacy
