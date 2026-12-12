@@ -4,7 +4,7 @@ DeepSeek Harness 的本地知识库：把 Markdown、纯文本和 PDF 入库，�
 
 [English](README.md) | 简体中文
 
-> **0.4.11** — `kb_search` / `kb_ask` 会把 front-matter 里 `status: superseded` 的文档降权（×0.3）；传 `include_superseded: true` 可让它们按原分参与排序。0.4.10 加入了 `orphaned` / `superseded` 计数，0.4.4 加入了 `kb_sync` 与索引新鲜度报告。
+> **0.4.16** — 插件注册后会在后台把记忆根增量同步一次（`KB_LITE_SYNC_ON_LOAD`，默认开），会话的第一次检索不再读到过期索引。0.4.14 让 `kb_clear` 变为可选注册（`allowClear` / `KB_LITE_ALLOW_CLEAR`），0.4.11 起 `status: superseded` 的文档降权（×0.3）。
 
 MIT。宿主侧插件，五个工具外加一个需要显式开启的清空工具，没有浏览器界面，引擎不打开任何 socket。BM25 只依赖 Python 标准库。
 

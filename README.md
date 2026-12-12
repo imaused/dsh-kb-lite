@@ -4,7 +4,7 @@ Local knowledge base for DeepSeek Harness: ingest Markdown, text and PDF files, 
 
 English | [简体中文](README.zh.md)
 
-> **0.4.11** — `kb_search` / `kb_ask` now down-weight documents whose front matter says `status: superseded` (×0.3); pass `include_superseded: true` to rank them normally. Earlier, 0.4.10 added the `orphaned` / `superseded` counts, and 0.4.4 added `kb_sync` and index-freshness reporting.
+> **0.4.16** — after registration the plugin re-syncs the memory roots once in the background (`KB_LITE_SYNC_ON_LOAD`, default on), so a session's first search is not stale. Earlier, 0.4.14 made `kb_clear` opt-in (`allowClear` / `KB_LITE_ALLOW_CLEAR`), and 0.4.11 down-weights `status: superseded` documents (×0.3).
 
 MIT. Host-only DSH plugin, five tools plus an opt-in clear, no browser UI, and the engine opens no sockets. BM25 needs nothing beyond the Python standard library.
 
