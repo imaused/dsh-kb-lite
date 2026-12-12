@@ -26,4 +26,13 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: npm test
-      - run: npm publish --provenance --access public
+      - name: Check whether this version is already on npm
+        id: check
+        run: |
+          PKG=$(node -p "require('./package.json').name")
+          VER=$(node -p "require('./package.json').version")
+          PUB=$(npm view "$PKG" version 2>/dev/null || true)
+          if [ "$PUB" = "$VER" ]; then echo "ALREADY=1" >> "$GITHUB_OUTPUT"; else echo "ALREADY=0" >> "$GITHUB_OUTPUT"; fi
+      - name: Publish to npm
+        if: steps.check.outputs.ALREADY != '1'
+        run: npm publish --provenance --access public
