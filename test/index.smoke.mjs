@@ -16,6 +16,10 @@ const LIB = path.join(ROOT, 'lib')
 // The default-surface assertion must not depend on the developer's shell.
 const savedAllowClear = process.env.KB_LITE_ALLOW_CLEAR
 delete process.env.KB_LITE_ALLOW_CLEAR
+// This test asserts "apply() must not contact the engine eagerly", so the
+// load-time background sync (on by default) stays off here.
+const savedSyncOnLoad = process.env.KB_LITE_SYNC_ON_LOAD
+process.env.KB_LITE_SYNC_ON_LOAD = '0'
 
 function makeTransport() {
   const lineListeners = new Set()
@@ -163,5 +167,7 @@ try {
 } finally {
   if (savedAllowClear === undefined) delete process.env.KB_LITE_ALLOW_CLEAR
   else process.env.KB_LITE_ALLOW_CLEAR = savedAllowClear
+  if (savedSyncOnLoad === undefined) delete process.env.KB_LITE_SYNC_ON_LOAD
+  else process.env.KB_LITE_SYNC_ON_LOAD = savedSyncOnLoad
   fs.rmSync(temp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
 }

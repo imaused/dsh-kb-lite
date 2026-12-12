@@ -3,6 +3,7 @@
 // No Python process and no @deepseek-ai/* package is required.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -86,10 +87,31 @@ function installToolset(transport, options = {}) {
   const dispose = applyPlugin(ctx, (definition) => definition, {
     transport,
     timeoutMs: 1_000,
+    // Hermetic default: the load-time background sync is on in production and
+    // would reach whatever KB_LITE_SYNC_ROOTS the developer's shell carries.
+    syncOnLoad: false,
     ...options,
   })
   const byName = Object.fromEntries(ctx.tools.registered.map((d) => [d.name, d]))
   return { ctx, dispose, byName }
+}
+
+/** A memory root with one file plus an empty kb_root, both under a temp dir. */
+function makeSyncFixture() {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-lite-load-sync-'))
+  const docs = path.join(base, 'memory')
+  fs.mkdirSync(docs, { recursive: true })
+  const doc = path.join(docs, 'a.md')
+  fs.writeFileSync(doc, '# A\n\nhello world\n', 'utf8')
+  return { base, docs, doc, kbRoot: path.join(base, '.kb-lite') }
+}
+
+function readSyncLog(kbRoot) {
+  const text = fs.readFileSync(path.join(kbRoot, 'sync-log.jsonl'), 'utf8')
+  return text
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line))
 }
 
 function autoRespond(transport, resultByOp = {}) {
@@ -434,5 +456,280 @@ test('kb_ask clamps top_k and forwards max_chars', async () => {
     assert.equal(params.query, 'hi')
   } finally {
     await dispose()
+  }
+})
+
+// --- background sync on load ------------------------------------------------
+// The pass is fire-and-forget: these tests drive it with a zero delay and then
+// wait for the engine requests / sync-log line it produces.
+
+test('the load-time sync is on by default and reuses the kb_sync engine path', async () => {
+  const saved = process.env.KB_LITE_SYNC_ON_LOAD
+  delete process.env.KB_LITE_SYNC_ON_LOAD
+  const fixture = makeSyncFixture()
+  const transport = makeFakeTransport()
+  autoRespond(transport, {
+    // No dense stack: nothing can be loaded inside the ingest, start now.
+    warmup: () => ({ ok: false, dense: false, loaded: false, loading: false }),
+    ingest: { added: 1, updated: 0, skipped: 0, errors: [], pending: 0 },
+  })
+  const ctx = makeFakeCtx()
+  const dispose = applyPlugin(ctx, (definition) => definition, {
+    transport,
+    timeoutMs: 1_000,
+    ingestTimeoutMs: 5_000,
+    kbRoot: fixture.kbRoot,
+    syncRoots: [fixture.docs],
+    syncOnLoadDelayMs: 0,
+  })
+  try {
+    await waitFor(
+      () => transport.requests.some((request) => request.op === 'ingest'),
+      2_000,
+      'load-time ingest request',
+    )
+    const ingest = transport.requests.find((request) => request.op === 'ingest')
+    assert.equal(ingest.params.kb_root, path.resolve(fixture.kbRoot))
+    assert.deepEqual(ingest.params.paths, [fixture.doc], 'only the changed file is ingested')
+    assert.equal(ingest.params.recursive, false)
+    assert.equal(ingest.params.force, false)
+    assert.equal(ingest.params.with_embeddings, 'auto')
+
+    await waitFor(
+      () => fs.existsSync(path.join(fixture.kbRoot, 'sync-log.jsonl')),
+      2_000,
+      'sync-log line',
+    )
+    const entries = readSyncLog(fixture.kbRoot)
+    assert.equal(entries.length, 1)
+    assert.equal(entries[0].trigger, 'load')
+    assert.equal(entries[0].changed, 1)
+    assert.equal(entries[0].added, 1)
+
+    // One pass per process lifetime, even after it finished.
+    await sleep(50)
+    assert.equal(
+      transport.requests.filter((request) => request.op === 'ingest').length,
+      1,
+      'the load-time sync must run once, not on a timer loop',
+    )
+  } finally {
+    await dispose()
+    if (saved === undefined) delete process.env.KB_LITE_SYNC_ON_LOAD
+    else process.env.KB_LITE_SYNC_ON_LOAD = saved
+    fs.rmSync(fixture.base, { recursive: true, force: true })
+  }
+})
+
+test('KB_LITE_SYNC_ON_LOAD=0 turns the load-time sync off, and syncOnLoad wins over the env', async () => {
+  const saved = process.env.KB_LITE_SYNC_ON_LOAD
+  const fixture = makeSyncFixture()
+  try {
+    process.env.KB_LITE_SYNC_ON_LOAD = '0'
+    const offTransport = makeFakeTransport()
+    const off = installToolset(offTransport, {
+      kbRoot: fixture.kbRoot,
+      syncRoots: [fixture.docs],
+      syncOnLoadDelayMs: 0,
+    })
+    try {
+      await sleep(50)
+      assert.equal(offTransport.requests.length, 0, 'no engine request when the switch is 0')
+    } finally {
+      await off.dispose()
+    }
+
+    // The row config is authoritative in both directions.
+    process.env.KB_LITE_SYNC_ON_LOAD = '1'
+    const forcedOffTransport = makeFakeTransport()
+    const forcedOff = installToolset(forcedOffTransport, {
+      kbRoot: fixture.kbRoot,
+      syncRoots: [fixture.docs],
+      syncOnLoad: false,
+      syncOnLoadDelayMs: 0,
+    })
+    try {
+      await sleep(50)
+      assert.equal(
+        forcedOffTransport.requests.length,
+        0,
+        'syncOnLoad: false must win over KB_LITE_SYNC_ON_LOAD=1',
+      )
+    } finally {
+      await forcedOff.dispose()
+    }
+
+    const forcedOnTransport = makeFakeTransport()
+    autoRespond(forcedOnTransport, {
+      warmup: () => ({ ok: false, dense: false, loaded: false, loading: false }),
+      ingest: { added: 1, updated: 0, skipped: 0, errors: [], pending: 0 },
+    })
+    process.env.KB_LITE_SYNC_ON_LOAD = '0'
+    const forcedOn = installToolset(forcedOnTransport, {
+      kbRoot: fixture.kbRoot,
+      syncRoots: [fixture.docs],
+      syncOnLoad: true,
+      syncOnLoadDelayMs: 0,
+    })
+    try {
+      await waitFor(
+        () => forcedOnTransport.requests.some((request) => request.op === 'ingest'),
+        2_000,
+        'syncOnLoad: true beats KB_LITE_SYNC_ON_LOAD=0',
+      )
+    } finally {
+      await forcedOn.dispose()
+    }
+  } finally {
+    if (saved === undefined) delete process.env.KB_LITE_SYNC_ON_LOAD
+    else process.env.KB_LITE_SYNC_ON_LOAD = saved
+    fs.rmSync(fixture.base, { recursive: true, force: true })
+  }
+})
+
+test('the load-time sync is a silent no-op when no sync roots are configured', async () => {
+  const saved = process.env.KB_LITE_SYNC_ROOTS
+  const savedRoot = process.env.KB_LITE_ROOT
+  delete process.env.KB_LITE_SYNC_ROOTS
+  const fixture = makeSyncFixture()
+  const transport = makeFakeTransport()
+  const notes = []
+  const { dispose } = installToolset(transport, {
+    kbRoot: fixture.kbRoot, // no sync-roots.json here either
+    syncOnLoad: true,
+    syncOnLoadDelayMs: 0,
+    log: (message) => notes.push(message),
+  })
+  try {
+    await sleep(50)
+    assert.equal(transport.requests.length, 0, 'no engine process or request without roots')
+    assert.deepEqual(notes, [], 'an unconfigured sync is not a failure')
+  } finally {
+    await dispose()
+    if (saved === undefined) delete process.env.KB_LITE_SYNC_ROOTS
+    else process.env.KB_LITE_SYNC_ROOTS = saved
+    if (savedRoot === undefined) delete process.env.KB_LITE_ROOT
+    else process.env.KB_LITE_ROOT = savedRoot
+    fs.rmSync(fixture.base, { recursive: true, force: true })
+  }
+})
+
+test('a failing load-time sync only logs a note and leaves the tools working', async () => {
+  const fixture = makeSyncFixture()
+  const transport = makeFakeTransport()
+  const originalWrite = transport.write
+  const notes = []
+  const rejections = []
+  const onRejection = (reason) => rejections.push(reason)
+  process.on('unhandledRejection', onRejection)
+  transport.write = () => {
+    throw new Error('pipe closed')
+  }
+  const { byName, dispose } = installToolset(transport, {
+    kbRoot: fixture.kbRoot,
+    syncRoots: [fixture.docs],
+    syncOnLoad: true,
+    syncOnLoadDelayMs: 0,
+    log: (message) => notes.push(message),
+  })
+  try {
+    await waitFor(() => notes.length > 0, 2_000, 'load-time sync failure note')
+    assert.match(notes[0], /load-time sync failed/)
+    assert.match(notes[0], /engine_write_failed/)
+    await sleep(20)
+    assert.deepEqual(rejections, [], 'the background pass must not reject anything')
+
+    // The session is unaffected: the same transport answers a tool call later.
+    transport.write = originalWrite
+    autoRespond(transport, { stats: { docs: 0 } })
+    const stats = await byName.kb_stats.execute({})
+    assert.equal(stats.ok, true)
+    assert.equal(stats.docs, 0)
+  } finally {
+    process.removeListener('unhandledRejection', onRejection)
+    await dispose()
+    fs.rmSync(fixture.base, { recursive: true, force: true })
+  }
+})
+
+test('the load-time sync and a manual kb_sync never ingest at the same time', async () => {
+  const fixture = makeSyncFixture()
+  const transport = makeFakeTransport()
+  let active = 0
+  let maxActive = 0
+  transport.handler = (request, respond) => {
+    if (request.op === 'ingest') {
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      setTimeout(() => {
+        active -= 1
+        respond({
+          id: request.id,
+          ok: true,
+          result: { added: 1, updated: 0, skipped: 0, errors: [], pending: 0 },
+        })
+      }, 30)
+      return
+    }
+    respond({
+      id: request.id,
+      ok: true,
+      result: { ok: false, dense: false, loaded: false, loading: false },
+    })
+  }
+  const { byName, dispose } = installToolset(transport, {
+    kbRoot: fixture.kbRoot,
+    syncRoots: [fixture.docs],
+    syncOnLoad: true,
+    syncOnLoadDelayMs: 0,
+    ingestTimeoutMs: 5_000,
+  })
+  try {
+    await waitFor(() => active === 1, 2_000, 'load-time ingest in flight')
+    const manual = await byName.kb_sync.execute({})
+    assert.equal(manual.ok, true)
+    assert.equal(manual.trigger, undefined, 'the tool result keeps its shape')
+    assert.equal(maxActive, 1, 'two sync passes must not share the engine concurrently')
+    assert.equal(
+      transport.requests.filter((request) => request.op === 'ingest').length,
+      2,
+      'both passes still do their own work, one after the other',
+    )
+    const triggers = readSyncLog(fixture.kbRoot).map((entry) => entry.trigger)
+    assert.deepEqual(triggers, ['load', 'tool'])
+  } finally {
+    await dispose()
+    fs.rmSync(fixture.base, { recursive: true, force: true })
+  }
+})
+
+test('the load pass waits for the embedding model instead of stalling a query', async () => {
+  const fixture = makeSyncFixture()
+  const transport = makeFakeTransport()
+  const notes = []
+  // The model never finishes loading inside this pass's budget.
+  autoRespond(transport, {
+    warmup: () => ({ ok: true, dense: true, loaded: false, loading: true }),
+    ingest: { added: 1 },
+  })
+  const { dispose } = installToolset(transport, {
+    kbRoot: fixture.kbRoot,
+    syncRoots: [fixture.docs],
+    syncOnLoad: true,
+    syncOnLoadDelayMs: 0,
+    syncOnLoadDenseWaitMs: 50,
+    log: (message) => notes.push(message),
+  })
+  try {
+    await waitFor(() => notes.length > 0, 3_000, 'skip note')
+    assert.match(notes[0], /still loading/)
+    assert.equal(
+      transport.requests.filter((request) => request.op === 'ingest').length,
+      0,
+      'an ingest that would force a 14 s model load must not run',
+    )
+  } finally {
+    await dispose()
+    fs.rmSync(fixture.base, { recursive: true, force: true })
   }
 })

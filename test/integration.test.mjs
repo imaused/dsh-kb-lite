@@ -116,6 +116,9 @@ test('end-to-end: the six registered tools work through the tool surface', async
       timeoutMs: 120000,
       kbRoot,
       allowClear: true,
+      // This test drives the sync explicitly; the load-time pass would reach
+      // whatever KB_LITE_SYNC_ROOTS the developer's shell carries.
+      syncOnLoad: false,
     })
     assert.deepEqual(registered.map(d => d.name).sort(),
       ['kb_ask', 'kb_clear', 'kb_ingest', 'kb_search', 'kb_stats', 'kb_sync'])
