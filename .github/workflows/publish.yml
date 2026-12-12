@@ -35,4 +35,15 @@ jobs:
           if [ "$PUB" = "$VER" ]; then echo "ALREADY=1" >> "$GITHUB_OUTPUT"; else echo "ALREADY=0" >> "$GITHUB_OUTPUT"; fi
       - name: Publish to npm
         if: steps.check.outputs.ALREADY != '1'
-        run: npm publish --provenance --access public
+        run: |
+          set +e
+          OUT=$(npm publish --provenance --access public 2>&1)
+          CODE=$?
+          echo "$OUT"
+          if [ "$CODE" -ne 0 ]; then
+            if echo "$OUT" | grep -qiE 'previously staged|cannot publish over'; then
+              echo "Version already exists on the registry; nothing to do."
+              exit 0
+            fi
+            exit "$CODE"
+          fi
